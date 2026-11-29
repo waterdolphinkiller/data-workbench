@@ -12,6 +12,8 @@
 
 ![Data Workbench 2.3 Demo](./assets/demo.gif)
 
+[![data-workbench MCP server – quality and maintenance score on Glama](https://glama.ai/mcp/servers/waterdolphinkiller/data-workbench/badges/card.svg)](https://glama.ai/mcp/servers/waterdolphinkiller/data-workbench)
+
 ## v2.3 Highlights
 - **Native Zero-Dependency `.xlsx` (Excel) Support:** Read & write Excel workbooks locally in Browser and CLI (`source.xlsx`, `output.xlsx`) + Parquet header inspection & DuckDB-Wasm handoff (`source.parquet`).
 - **OpenRefine-Style Fuzzy Clustering:** `clean.clusterMerge` (Key-Collision Fingerprint + Levenshtein).
