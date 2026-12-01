@@ -14,8 +14,10 @@
  *   POST /v1/plan
  */
 
+import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { listAdapters } from '../../packages/engine-core/index.js';
 import { parseCsv } from '../../packages/csv-engine/index.js';
 import { validateJson, jsonToTabular } from '../../packages/json-engine/index.js';
@@ -222,7 +224,17 @@ export function createApiServer() {
   });
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(new URL(import.meta.url).pathname)) {
+// True when this file is the program being run (also through npm bin links and on Windows).
+function isDirectRun() {
+  if (!process.argv[1]) return false;
+  try {
+    return path.relative(fs.realpathSync(process.argv[1]), fs.realpathSync(fileURLToPath(import.meta.url))) === '';
+  } catch {
+    return false;
+  }
+}
+
+if (isDirectRun()) {
   const portIdx = process.argv.indexOf('--port');
   const port = portIdx !== -1 ? Number(process.argv[portIdx + 1]) : Number(process.env.PORT || 4173);
   const host = process.argv.includes('--allow-remote') ? '0.0.0.0' : '127.0.0.1';

@@ -1,13 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import { resolveNodeTypeFuzzy, checkColumnReferences, compactPayload } from '../packages/ai-api/index.js';
 import { handleToolCall, MCP_TOOLS } from '../apps/mcp-server/src/server.js';
 import { createApiServer } from '../apps/api/server.js';
 import { MESSY_CUSTOMERS_CSV, PRODUCT_CATALOG_V1_CSV, PRODUCT_CATALOG_V2_CSV } from '../packages/test-fixtures/index.js';
 
-const ROOT = path.resolve(new URL('..', import.meta.url).pathname);
+const ROOT = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
 
 test('AI-Native Ergonomics: fuzzy node aliases, didYouMean recovery & token-budget compactPayload', () => {
   assert.equal(resolveNodeTypeFuzzy('dedupe').resolved, 'transform.deduplicate');

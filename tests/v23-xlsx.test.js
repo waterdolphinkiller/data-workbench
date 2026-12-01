@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
 
 import { parseXlsx, serializeXlsx, inspectParquetHeader } from '../packages/xlsx-engine/index.js';
@@ -12,7 +13,7 @@ import { resolveNodeTypeFuzzy } from '../packages/ai-api/index.js';
 import { parseCsv } from '../packages/csv-engine/index.js';
 import { MESSY_CUSTOMERS_CSV } from '../packages/test-fixtures/index.js';
 
-const ROOT = path.resolve(new URL('..', import.meta.url).pathname);
+const ROOT = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
 
 test('v2.3 Native Zero-Dependency .xlsx Engine: serialize, parse, formula guard & openpyxl round-trip', async () => {
   const ds = parseCsv(MESSY_CUSTOMERS_CSV);

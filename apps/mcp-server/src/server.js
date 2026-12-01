@@ -10,6 +10,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import readline from 'node:readline';
+import { fileURLToPath } from 'node:url';
 import { parseCsv, detectCsvDialect } from '../../../packages/csv-engine/index.js';
 import { validateJson, jsonToTabular } from '../../../packages/json-engine/index.js';
 import { profileDataset, explainDataset, detectPii, maskPiiValue } from '../../../packages/quality-engine/index.js';
@@ -36,13 +37,38 @@ function getSandboxRoot() {
   return process.cwd();
 }
 
+function isInsideDir(child, parent) {
+  const rel = path.relative(parent, child);
+  return rel === '' || (rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel));
+}
+
+// Resolves symlinks and Windows junctions on the longest existing part of `p`,
+// so paths that do not exist yet can still be checked.
+function realpathOfExisting(p) {
+  const rest = [];
+  let current = p;
+  for (;;) {
+    try {
+      return path.join(fs.realpathSync(current), ...rest);
+    } catch (err) {
+      if (err.code !== 'ENOENT' && err.code !== 'ENOTDIR') throw err;
+      const parent = path.dirname(current);
+      if (parent === current) return p;
+      rest.unshift(path.basename(current));
+      current = parent;
+    }
+  }
+}
+
 export function resolveSandboxedPath(relOrAbs, sandboxRoot) {
   const absRoot = path.resolve(sandboxRoot);
   const candidate = path.resolve(absRoot, relOrAbs);
-  if (candidate !== absRoot && !candidate.startsWith(absRoot + path.sep)) {
-    throw new Error(`Access denied: "${relOrAbs}" is outside authorized sandbox directory.`);
-  }
-  return candidate;
+  const denied = () => new Error(`Access denied: "${relOrAbs}" is outside authorized sandbox directory.`);
+  if (!isInsideDir(candidate, absRoot)) throw denied();
+  // A link inside the sandbox must not lead outside it.
+  const realCandidate = realpathOfExisting(candidate);
+  if (!isInsideDir(realCandidate, realpathOfExisting(absRoot))) throw denied();
+  return realCandidate;
 }
 
 function parseInlineOrFileDataset(args, sandboxRoot, pathKey = 'filePath', inlineKey = 'inlineData') {
@@ -347,7 +373,17 @@ async function handleJsonRpc(msg, sandboxRoot) {
   }
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(new URL(import.meta.url).pathname)) {
+// True when this file is the program being run (also through npm bin links and on Windows).
+function isDirectRun() {
+  if (!process.argv[1]) return false;
+  try {
+    return path.relative(fs.realpathSync(process.argv[1]), fs.realpathSync(fileURLToPath(import.meta.url))) === '';
+  } catch {
+    return false;
+  }
+}
+
+if (isDirectRun()) {
   const sandboxRoot = getSandboxRoot();
   const rl = readline.createInterface({ input: process.stdin, terminal: false });
   rl.on('line', async (line) => {
