@@ -7,7 +7,8 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { parseCsv, serializeCsv, detectCsvDialect } from '../../../packages/csv-engine/index.js';
+import { parseCsv, parseCsvToColumnar, serializeCsv, detectCsvDialect } from '../../../packages/csv-engine/index.js';
+import { runSql } from '../../../packages/sql-engine/index.js';
 import { parseXlsx, serializeXlsx } from '../../../packages/xlsx-engine/index.js';
 import { validateJson, jsonToTabular, formatJson } from '../../../packages/json-engine/index.js';
 import { profileDataset, explainDataset } from '../../../packages/quality-engine/index.js';
@@ -86,6 +87,19 @@ function writeOutputSafe(outPath, content, force = false, inputPaths = [], rootD
   fs.writeFileSync(absOut, content, 'utf8');
 }
 
+function renderTable(columns, rows, maxRows = 50, maxWidth = 40) {
+  const shown = rows.slice(0, maxRows);
+  const cell = (v) => {
+    const s = v === null || v === undefined ? 'NULL' : String(v).replace(/\s+/g, ' ');
+    return s.length > maxWidth ? s.slice(0, maxWidth - 1) + '…' : s;
+  };
+  const widths = columns.map((c) => Math.max(c.length, ...shown.map((r) => cell(r[c]).length)));
+  const line = (vals) => '| ' + vals.map((v, i) => v.padEnd(widths[i])).join(' | ') + ' |';
+  const out = [line(columns), '|' + widths.map((w) => '-'.repeat(w + 2)).join('|') + '|', ...shown.map((r) => line(columns.map((c) => cell(r[c]))))];
+  if (rows.length > shown.length) out.push(`… ${rows.length - shown.length} more row(s); use --output or --format csv|json for all`);
+  return out.join('\n') + '\n';
+}
+
 function logEvent(jsonLog, level, message, extra = {}) {
   if (jsonLog) {
     process.stderr.write(JSON.stringify({ ts: new Date().toISOString(), level, message, ...extra }) + '\n');
@@ -104,6 +118,7 @@ Usage:
   dw profile <file> [--explain]
   dw schema <file> [--compare <snapshot.json>] [--output <file>] [--force]
   dw test <workflow.json> --input <file> --expectations <expectations.json>
+  dw sql "<query>" --input <file> [--table name=file ...] [--output <file.csv|.json>] [--format table|csv|json] [--force]
   dw nodes
   dw --version | --help
 `);
@@ -130,6 +145,50 @@ async function main() {
   });
 
   try {
+    if (command === 'sql') {
+      const sql = positional[0];
+      if (!sql) { logEvent(jsonLog, 'error', 'Usage: dw sql "SELECT ..." --input <file> [--table name=file] [--output <file>] [--format table|csv|json]'); process.exit(2); }
+      const tables = {};
+      const inputPaths = [];
+      const loadTable = async (name, file) => {
+        if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) throw new Error(`Table name "${name}" must be letters, digits and _ (start with a letter).`);
+        const ext = path.extname(file).toLowerCase();
+        if (['.json', '.xlsx'].includes(ext)) tables[name] = (await loadInputFile(file, rootDir)).dataset;
+        else {
+          const abs = safeResolve(file, rootDir);
+          if (!fs.existsSync(abs)) throw new Error(`Input file not found: ${abs}`);
+          tables[name] = parseCsvToColumnar(fs.readFileSync(abs, 'utf8'));
+        }
+        inputPaths.push(file);
+      };
+      // --input orders.csv is available as `data` and as `orders`; --table name=file adds more tables for JOINs
+      const rawArgs = process.argv.slice(2);
+      for (let i = 0; i < rawArgs.length; i++) {
+        if (rawArgs[i] === '--table' && rawArgs[i + 1]) {
+          const eq = rawArgs[i + 1].indexOf('=');
+          if (eq < 1) throw new Error(`--table expects name=file, got "${rawArgs[i + 1]}"`);
+          await loadTable(rawArgs[i + 1].slice(0, eq), rawArgs[i + 1].slice(eq + 1));
+        }
+      }
+      if (typeof flags.input === 'string') {
+        await loadTable('data', flags.input);
+        const base = path.basename(flags.input).replace(/\.[^.]+$/, '').replace(/[^A-Za-z0-9_]/g, '_').replace(/^(\d)/, '_$1');
+        if (base && !tables[base]) tables[base] = tables.data;
+      }
+      if (!Object.keys(tables).length) { logEvent(jsonLog, 'error', 'Give at least one table with --input <file> or --table name=file.'); process.exit(2); }
+
+      const result = runSql(sql, tables);
+      const outFile = typeof flags.output === 'string' ? flags.output : null;
+      const format = typeof flags.format === 'string' ? flags.format : outFile ? (path.extname(outFile).toLowerCase() === '.json' ? 'json' : 'csv') : 'table';
+      const body = format === 'json' ? JSON.stringify(result.rows, null, 2) + '\n'
+        : format === 'csv' ? serializeCsv({ columns: result.columns, rows: result.rows }, { formulaGuard: true })
+        : renderTable(result.columns, result.rows);
+      if (outFile) writeOutputSafe(outFile, body, Boolean(flags.force), inputPaths, rootDir);
+      else process.stdout.write(body);
+      logEvent(jsonLog, 'info', `${result.rows.length} row(s) · scanned ${result.meta.rowsScanned} · ${result.meta.elapsedMs} ms${outFile ? ` · wrote ${outFile}` : ''}`);
+      process.exit(0);
+    }
+
     if (command === 'nodes') {
       process.stdout.write(JSON.stringify(listNodes(), null, 2) + '\n');
       process.exit(0);

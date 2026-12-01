@@ -8,6 +8,7 @@
  *  - Columnar-native Copy-on-Write execution on hot-path nodes via DataHandle & ExecutionAdapter
  */
 
+import { runSql } from '../sql-engine/index.js';
 import {
   DataHandle,
   ColumnarTable,
@@ -76,111 +77,6 @@ function normalizeDateString(raw, sourceOrder = 'MDY', targetFormat = 'ISO-8601'
   return { ok: true, value: `${yyyy}-${mm}-${dd}` };
 }
 
-function executeSqlLite(dataset, sql) {
-  const handle = DataHandle.fromAny(dataset);
-  const query = String(sql || '').trim().replace(/;$/, '');
-  const match = query.match(
-    /^SELECT\s+(.+?)\s+FROM\s+\w+(?:\s+WHERE\s+(.+?))?(?:\s+GROUP\s+BY\s+([a-zA-Z0-9_]+))?(?:\s+ORDER\s+BY\s+([a-zA-Z0-9_]+)(?:\s+(ASC|DESC))?)?(?:\s+LIMIT\s+(\d+))?$/i
-  );
-  if (!match) {
-    throw new Error('SQL syntax error. Supported pattern: SELECT <cols> FROM data [WHERE ...] [GROUP BY col] [ORDER BY col ASC|DESC] [LIMIT n]');
-  }
-  const [, selectPart, wherePart, groupByCol, orderByCol, orderDir, limitStr] = match;
-  let rows = handle.rows.map(r => ({ ...r }));
-
-  if (wherePart) {
-    const conds = wherePart.split(/\s+AND\s+/i);
-    for (const cond of conds) {
-      const cm = cond.trim().match(/^([a-zA-Z0-9_]+)\s*(=|!=|<>|>=|<=|>|<|LIKE)\s*(.+)$/i);
-      if (!cm) throw new Error(`Unsupported WHERE clause: "${cond}"`);
-      const [, col, op, rawVal] = cm;
-      const val = rawVal.trim().replace(/^['"]|['"]$/g, '');
-      const numVal = Number(val);
-      rows = rows.filter(r => {
-        const cell = r[col];
-        if (op.toUpperCase() === 'LIKE') {
-          const re = new RegExp('^' + val.replace(/%/g, '.*').replace(/_/g, '.') + '$', 'i');
-          return re.test(String(cell ?? ''));
-        }
-        if (op === '=') return String(cell ?? '') === val;
-        if (op === '!=' || op === '<>') return String(cell ?? '') !== val;
-        const cNum = Number(cell);
-        if (Number.isNaN(cNum) || Number.isNaN(numVal)) return false;
-        if (op === '>') return cNum > numVal;
-        if (op === '<') return cNum < numVal;
-        if (op === '>=') return cNum >= numVal;
-        if (op === '<=') return cNum <= numVal;
-        return false;
-      });
-    }
-  }
-
-  let outCols = [];
-  let outRows = [];
-
-  if (groupByCol) {
-    const groups = new Map();
-    for (const r of rows) {
-      const k = String(r[groupByCol] ?? '');
-      if (!groups.has(k)) groups.set(k, []);
-      groups.get(k).push(r);
-    }
-    const selectItems = selectPart.split(',').map(s => s.trim());
-    for (const [gKey, gRows] of groups.entries()) {
-      const out = {};
-      for (const item of selectItems) {
-        const agg = item.match(/^(COUNT|SUM|AVG|MIN|MAX)\(([^)]+)\)(?:\s+AS\s+([a-zA-Z0-9_]+))?$/i);
-        if (agg) {
-          const fn = agg[1].toUpperCase();
-          const targetCol = agg[2].trim();
-          const alias = agg[3] || `${fn.toLowerCase()}_${targetCol === '*' ? 'rows' : targetCol}`;
-          if (fn === 'COUNT') {
-            out[alias] = targetCol === '*' ? gRows.length : gRows.filter(r => !isNullish(r[targetCol])).length;
-          } else {
-            const nums = gRows.map(r => Number(r[targetCol])).filter(n => !Number.isNaN(n));
-            if (fn === 'SUM') out[alias] = Number(nums.reduce((a, b) => a + b, 0).toFixed(4));
-            if (fn === 'AVG') out[alias] = nums.length ? Number((nums.reduce((a, b) => a + b, 0) / nums.length).toFixed(4)) : null;
-            if (fn === 'MIN') out[alias] = nums.length ? Math.min(...nums) : null;
-            if (fn === 'MAX') out[alias] = nums.length ? Math.max(...nums) : null;
-          }
-        } else {
-          const colAlias = item.split(/\s+AS\s+/i);
-          const colName = colAlias[0].trim();
-          const alias = (colAlias[1] || colName).trim();
-          out[alias] = colName === groupByCol ? gKey : gRows[0][colName];
-        }
-      }
-      outRows.push(out);
-    }
-    outCols = outRows[0] ? Object.keys(outRows[0]) : [groupByCol];
-  } else if (selectPart.trim() === '*') {
-    outCols = [...handle.columns];
-    outRows = rows;
-  } else {
-    const specs = selectPart.split(',').map(item => {
-      const parts = item.trim().split(/\s+AS\s+/i);
-      return { src: parts[0].trim(), alias: (parts[1] || parts[0]).trim() };
-    });
-    outCols = specs.map(s => s.alias);
-    outRows = rows.map(r => {
-      const o = {};
-      for (const s of specs) o[s.alias] = r[s.src] ?? null;
-      return o;
-    });
-  }
-
-  if (orderByCol) {
-    const dir = (orderDir || 'ASC').toUpperCase() === 'DESC' ? -1 : 1;
-    outRows.sort((a, b) => {
-      const va = a[orderByCol]; const vb = b[orderByCol];
-      const na = Number(va); const nb = Number(vb);
-      if (!Number.isNaN(na) && !Number.isNaN(nb) && va !== '' && vb !== '') return (na - nb) * dir;
-      return String(va ?? '').localeCompare(String(vb ?? '')) * dir;
-    });
-  }
-  if (limitStr) outRows = outRows.slice(0, Number(limitStr));
-  return new DataHandle({ kind: 'rows', columns: outCols, rows: outRows, meta: { sql: query } });
-}
 
 const DEFAULT_IN = [{ name: 'in', type: 'table', required: true }];
 const DEFAULT_OUT = [{ name: 'out', type: 'table' }];
@@ -786,12 +682,12 @@ export const NODE_DEFINITIONS = {
   'transform.sqlQuery': {
     type: 'transform.sqlQuery',
     category: 'Transform',
-    label: 'SQL Query (Local / DuckDB)',
-    version: '2.1.0',
+    label: 'SQL Query',
+    version: '3.0.0',
     inputPorts: DEFAULT_IN,
     outputPorts: DEFAULT_OUT,
     capabilities: { columnarNative: false, network: false, filesystem: false, sideEffect: false },
-    description: 'Run deterministic local SQL (automatically delegates to DuckDB-Wasm adapter when bound).',
+    description: 'Run SQL on the input as table `data`: SELECT/DISTINCT, WHERE, GROUP BY, HAVING, ORDER BY, LIMIT, CASE, IN, BETWEEN, LIKE and aggregates (COUNT, SUM, AVG, MIN, MAX, MEDIAN, GROUP_CONCAT). Delegates to DuckDB-Wasm when that adapter is bound.',
     defaultParams: { sql: 'SELECT * FROM data LIMIT 100' },
     async execute(inputs, params, ctx) {
       const h = DataHandle.fromAny(inputs[0]);
@@ -799,8 +695,8 @@ export const NODE_DEFINITIONS = {
         const out = DataHandle.fromAny(await ctx.adapter.querySql(h, params.sql));
         return { output: [out], outputsByPort: { out }, warnings: [], errors: [], metrics: [{ name: 'rows', value: out.rowCount }] };
       }
-      const out = executeSqlLite(h, params.sql);
-      return { output: [out], outputsByPort: { out }, warnings: [], errors: [], metrics: [{ name: 'rows', value: out.rowCount }] };
+      const out = runSql(params.sql, { data: h }, { legacyAggregateNames: true });
+      return { output: [out], outputsByPort: { out }, warnings: [], errors: [], metrics: [{ name: 'rows', value: out.rowCount }, { name: 'elapsedMs', value: out.meta?.elapsedMs ?? 0 }] };
     }
   },
   'transform.merge': {

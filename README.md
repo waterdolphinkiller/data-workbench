@@ -87,6 +87,36 @@ node apps/cli/bin/dw.js diff old.csv new.csv --key sku --format html --output di
 
 ---
 
+## SQL on Your Files (Zero Dependencies, Million-Row Scale)
+
+Ask questions of CSV, JSON and Excel files with SQL, from the CLI, from a workflow's **SQL Query** node (also in the browser app), or from an AI agent through the MCP `query_sql` tool. No database, no install, no upload.
+
+```bash
+# --input orders.csv is available as table `data` and as `orders`
+node apps/cli/bin/dw.js sql "SELECT region, COUNT(*) AS orders, ROUND(SUM(amount), 2) AS revenue
+                             FROM orders WHERE status = 'paid'
+                             GROUP BY region HAVING SUM(amount) > 1000 ORDER BY revenue DESC" --input orders.csv
+
+# JOIN several files; write CSV or JSON
+node apps/cli/bin/dw.js sql "SELECT c.tier, COUNT(DISTINCT o.customer_id) AS buyers
+                             FROM orders o LEFT JOIN customers c ON o.customer_id = c.customer_id
+                             GROUP BY 1 ORDER BY 2 DESC" \
+  --table orders=orders.csv --table customers=customers.csv --output buyers-by-tier.csv
+```
+
+| | Supported |
+|---|---|
+| Clauses | `SELECT [DISTINCT]`, `*`, `t.*`, `FROM`, `[INNER | LEFT] JOIN … ON`, `WHERE`, `GROUP BY` (expressions, aliases, ordinals), `HAVING`, `ORDER BY … ASC/DESC [NULLS FIRST/LAST]`, `LIMIT`, `OFFSET` |
+| Operators | `+ - * / %`, `||`, `= != <> < <= > >=`, `AND OR NOT`, `IS [NOT] NULL`, `[NOT] IN`, `[NOT] BETWEEN`, `[NOT] LIKE / ILIKE`, `CASE WHEN`, `CAST(x AS INTEGER/REAL/TEXT/DATE)` |
+| Aggregates | `COUNT(*)`, `COUNT([DISTINCT] x)`, `SUM`, `AVG`, `MIN`, `MAX`, `MEDIAN`, `GROUP_CONCAT(x [, sep])` |
+| Functions | `LOWER UPPER TRIM LTRIM RTRIM LENGTH SUBSTR REPLACE CONCAT ROUND ABS FLOOR CEIL COALESCE IFNULL NULLIF YEAR MONTH DAY DATE` |
+
+CSV values are compared as numbers when both sides look numeric (like SQLite), so `amount > 100` works on raw files. Equality joins use a hash join. Mistakes get specific messages, for example `Unknown column "amout" — did you mean "amount"?`.
+
+Measured on a laptop with Node 24 (1,000,000-row, 37 MB CSV): parse 1.2 s; `GROUP BY region` with `SUM/AVG` and a `WHERE` filter 0.3 s; `COUNT(DISTINCT …)` by month 0.7 s; filtered lookup with `ORDER BY … LIMIT` 0.1 s.
+
+---
+
 ## MCP Server (Sandboxed AI Agent Integration)
 
 Start the JSON-RPC 2.0 stdio MCP server confined to an explicit directory sandbox:
