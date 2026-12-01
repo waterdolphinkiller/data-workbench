@@ -2,13 +2,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import { detectTextClusters, textFingerprint } from '../packages/quality-engine/index.js';
 import { executeWorkflow, ENGINE_VERSION } from '../packages/workflow-core/index.js';
 import { resolveNodeTypeFuzzy } from '../packages/ai-api/index.js';
 import { parseCsv } from '../packages/csv-engine/index.js';
 
-const ROOT = path.resolve(new URL('..', import.meta.url).pathname);
+const ROOT = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
 
 test('v2.2 OpenRefine-style Fuzzy Clustering: Fingerprint + Levenshtein + clean.clusterMerge node', async () => {
   assert.equal(textFingerprint('New-York '), textFingerprint('York, new'));

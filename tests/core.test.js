@@ -4,6 +4,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import { detectCsvDialect, parseCsv, parseCsvChunks, serializeCsv } from '../packages/csv-engine/index.js';
 import {
@@ -26,7 +27,7 @@ import {
 } from '../packages/test-fixtures/index.js';
 import { handleToolCall, resolveSandboxedPath } from '../apps/mcp-server/src/server.js';
 
-const ROOT = path.resolve(new URL('..', import.meta.url).pathname);
+const ROOT = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
 
 test('CSV Engine: dialect detection, bad rows, chunking & formula injection guard', () => {
   const semiCsv = 'id;name;amount\n1;Alice;100\n2;Bob;200;EXTRA\n';
