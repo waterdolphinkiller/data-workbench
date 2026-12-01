@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Data Workbench 2.1.2 AI-Native MCP Server (JSON-RPC 2.0 over stdio)
- * 10 sandboxed tools with fuzzy alias resolution, structured self-healing errors,
+ * 11 sandboxed tools with fuzzy alias resolution, structured self-healing errors,
  * inline workflow & dry-run support, PII-safe previews, and token-budget compact mode:
  *   list_nodes, validate_workflow, compile_plan, inspect_file, profile_dataset,
  *   validate_schema, preview_transform, run_workflow, compare_files, get_run_report
@@ -11,7 +11,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import readline from 'node:readline';
 import { fileURLToPath } from 'node:url';
-import { parseCsv, detectCsvDialect } from '../../../packages/csv-engine/index.js';
+import { parseCsv, parseCsvToColumnar, detectCsvDialect } from '../../../packages/csv-engine/index.js';
+import { runSql } from '../../../packages/sql-engine/index.js';
 import { validateJson, jsonToTabular } from '../../../packages/json-engine/index.js';
 import { profileDataset, explainDataset, detectPii, maskPiiValue } from '../../../packages/quality-engine/index.js';
 import { diffTables, diffJson } from '../../../packages/diff-engine/index.js';
@@ -132,6 +133,11 @@ export const MCP_TOOLS = [
     inputSchema: { type: 'object', properties: { filePath: { type: 'string' }, inlineData: { type: 'string' }, sampleRows: { type: 'number' }, compact: { type: 'boolean' } } }
   },
   {
+    name: 'query_sql',
+    description: 'Answer questions about sandboxed CSV/JSON files with SQL (SELECT, WHERE, GROUP BY, HAVING, ORDER BY, LIMIT, JOIN, CASE, aggregates). Map table names to files with "tables", e.g. {"orders": "data/orders.csv"}; filePath/inlineData are available as table "data".',
+    inputSchema: { type: 'object', required: ['sql'], properties: { sql: { type: 'string' }, tables: { type: 'object', additionalProperties: { type: 'string' } }, filePath: { type: 'string' }, inlineData: { type: 'string' }, maxRows: { type: 'number' } } }
+  },
+  {
     name: 'profile_dataset',
     description: 'Run Data Quality Radar and Explain This Dataset on a sandboxed CSV/JSON file or inline data.',
     inputSchema: { type: 'object', properties: { filePath: { type: 'string' }, inlineData: { type: 'string' }, compact: { type: 'boolean' } } }
@@ -219,6 +225,25 @@ export async function handleToolCall(name, args = {}, sandboxRoot = getSandboxRo
       redactedSample: redactPreviewRows(loaded.dataset, Math.min(args.sampleRows ?? 5, 10)),
       privacyNote: 'Suspected PII columns are automatically masked in MCP previews.'
     };
+    return useCompact ? compactPayload(res) : res;
+  }
+
+  if (name === 'query_sql') {
+    if (!args.sql) throw new Error('Provide "sql".');
+    const tables = {};
+    for (const [tName, tPath] of Object.entries(args.tables || {})) {
+      if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(tName)) throw new Error(`Table name "${tName}" must be letters, digits and _.`);
+      const loaded = parseInlineOrFileDataset({ filePath: tPath }, sandboxRoot);
+      tables[tName] = loaded.kind === 'csv' ? parseCsvToColumnar(loaded.raw) : loaded.dataset;
+    }
+    if (args.filePath !== undefined || args.inlineData !== undefined) {
+      const loaded = parseInlineOrFileDataset(args, sandboxRoot);
+      tables.data = loaded.kind === 'csv' ? parseCsvToColumnar(loaded.raw) : loaded.dataset;
+    }
+    if (!Object.keys(tables).length) throw new Error('Provide "tables", "filePath" or "inlineData".');
+    const maxRows = Math.max(1, Math.min(Number(args.maxRows) || 200, 5000));
+    const result = runSql(args.sql, tables, { maxRows });
+    const res = { ok: true, columns: result.columns, rows: result.rows, rowCount: result.rows.length, truncated: result.meta.truncated, rowsScanned: result.meta.rowsScanned, elapsedMs: result.meta.elapsedMs };
     return useCompact ? compactPayload(res) : res;
   }
 

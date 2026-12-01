@@ -29,8 +29,8 @@ test('AI-Native Ergonomics: fuzzy node aliases, didYouMean recovery & token-budg
   assert.equal(compacted.rows.items.length, 5);
 });
 
-test('AI-Native MCP Server: 10 tools, list_nodes, compile_plan, fuzzy preview & inline dry-run workflow', async () => {
-  assert.equal(MCP_TOOLS.length, 10);
+test('AI-Native MCP Server: 11 tools, list_nodes, compile_plan, fuzzy preview & inline dry-run workflow', async () => {
+  assert.equal(MCP_TOOLS.length, 11);
 
   const catalog = await handleToolCall('list_nodes', { category: 'Transform' }, ROOT);
   assert.equal(catalog.ok, true);
