@@ -437,7 +437,7 @@ def render_act4(img, t, local_t):
     draw_rounded_box(d, [rx0 + 24, ry0 + 96, rx1 - 24, ry1 - 24], 8,
                      fill=alpha_color(BG_0, 0.98 * vis), outline=alpha_color(BORDER, vis), width=1)
 
-    cmd_full = "$ npx data-workbench-mcp --sandbox ./data"
+    cmd_full = "$ npx -p github:waterdolphinkiller/data-workbench data-workbench-mcp --sandbox ./data"
     n_chars = int(clamp((local_t - 0.15) / 0.85) * len(cmd_full))
     d.text((rx0 + 42, ry0 + 118), cmd_full[:n_chars] + ("▌" if n_chars < len(cmd_full) else ""),
            fill=alpha_color(GOLD_BRIGHT, vis), font=font(FONT_MONO_B, 14))

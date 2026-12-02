@@ -17,7 +17,7 @@
 ## v2.3 Highlights
 - **Native Zero-Dependency `.xlsx` (Excel) Support:** Read & write Excel workbooks locally in Browser and CLI (`source.xlsx`, `output.xlsx`) + Parquet header inspection & DuckDB-Wasm handoff (`source.parquet`).
 - **OpenRefine-Style Fuzzy Clustering:** `clean.clusterMerge` (Key-Collision Fingerprint + Levenshtein).
-- **`npx` Ready & Launch Kit:** Run via `npx data-workbench` or `npx data-workbench-mcp --sandbox ./data`. See [docs/LAUNCH_PLAYBOOK.md](./docs/LAUNCH_PLAYBOOK.md).
+- **`npx` Ready & Launch Kit:** Run via `npx github:waterdolphinkiller/data-workbench` or `npx -p github:waterdolphinkiller/data-workbench data-workbench-mcp --sandbox ./data`. See [docs/LAUNCH_PLAYBOOK.md](./docs/LAUNCH_PLAYBOOK.md).
 
 ## v2.1 Engine Architecture
 

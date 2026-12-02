@@ -7,8 +7,8 @@ npm publish --access public
 ```
 Once published, users and AI agents can launch immediately without cloning:
 ```bash
-npx data-workbench run workflow.json --input orders.xlsx --output clean.json
-npx data-workbench-mcp --sandbox ./data
+npx github:waterdolphinkiller/data-workbench run workflow.json --input orders.xlsx --output clean.json
+npx -p github:waterdolphinkiller/data-workbench data-workbench-mcp --sandbox ./data
 ```
 
 ## 2. Deploy GitHub Pages + Submit to Google Search Console
@@ -23,7 +23,7 @@ npx data-workbench-mcp --sandbox ./data
   "mcpServers": {
     "data-workbench": {
       "command": "npx",
-      "args": ["-y", "data-workbench-mcp", "--sandbox", "./data"]
+      "args": ["-y", "-p", "github:waterdolphinkiller/data-workbench", "data-workbench-mcp", "--sandbox", "./data"]
     }
   }
 }

@@ -54,7 +54,7 @@
           {
             "@type": "Question",
             "name": "How does Data Workbench work with AI agents like Claude, Cursor, or Gemini?",
-            "acceptedAnswer": { "@type": "Answer", "text": "Run npx data-workbench-mcp --sandbox ./data to expose 10 sandboxed MCP tools with fuzzy node aliases, didYouMean typo recovery, automatic PII redaction, and a localhost OpenAPI 3.1 REST server." }
+            "acceptedAnswer": { "@type": "Answer", "text": "Run npx -p github:waterdolphinkiller/data-workbench data-workbench-mcp --sandbox ./data to expose 10 sandboxed MCP tools with fuzzy node aliases, didYouMean typo recovery, automatic PII redaction, and a localhost OpenAPI 3.1 REST server." }
           }
         ]
       }
@@ -1059,7 +1059,7 @@
           <a class="btn" href="#showcase">Explore Interactive Workbench ↓</a>
           <button class="npx-pill" id="btn-copy-npx" title="Copy npx command">
             <span class="accent">$</span>
-            <span>npx data-workbench-mcp --sandbox ./data</span>
+            <span>npx -p github:waterdolphinkiller/data-workbench data-workbench-mcp --sandbox ./data</span>
             <span id="npx-copy-label" style="font-size:11px;color:var(--text-2);">Copy</span>
           </button>
         </div>
@@ -1259,7 +1259,7 @@
         </details>
         <details class="faq-card">
           <summary>How can I connect Claude Code, Cursor, or Gemini CLI to Data Workbench?</summary>
-          <p>Launch the sandboxed MCP server with <code>npx data-workbench-mcp --sandbox ./data</code> to expose 10 deterministic tools (with fuzzy node aliases, <code>didYouMean</code> typo recovery, and automatic PII redaction), or run <code>npm run api</code> for a localhost-only OpenAPI 3.1 REST server.</p>
+          <p>Launch the sandboxed MCP server with <code>npx -p github:waterdolphinkiller/data-workbench data-workbench-mcp --sandbox ./data</code> to expose 10 deterministic tools (with fuzzy node aliases, <code>didYouMean</code> typo recovery, and automatic PII redaction), or run <code>npm run api</code> for a localhost-only OpenAPI 3.1 REST server.</p>
         </details>
       </div>
     </section>
@@ -1566,7 +1566,7 @@
     }
     // Copy npx command (iframe-safe with execCommand fallback)
     document.getElementById('btn-copy-npx').addEventListener('click', async () => {
-      await safeCopyText('npx data-workbench-mcp --sandbox ./data');
+      await safeCopyText('npx -p github:waterdolphinkiller/data-workbench data-workbench-mcp --sandbox ./data');
       const lbl = document.getElementById('npx-copy-label');
       lbl.textContent = 'Copied';
       lbl.style.color = 'var(--emerald)';
@@ -1706,7 +1706,7 @@ SKU-106,Webcam 4K HDR Pro,149.00,35`;
       },
       'local-mcp-data-workflows': {
         title: 'Building Deterministic, PII-Safe Local Data Workflows for AI Agents via MCP',
-        body: '<p style="color:var(--text-1)"><strong>Direct Answer:</strong> Connect Claude, Gemini, or Cursor to Data Workbench’s 10 sandboxed MCP tools (<code>list_nodes</code>, <code>preview_transform</code>, <code>run_workflow</code> with <code>dryRun</code>) or localhost OpenAPI 3.1 server—with fuzzy node aliases, <code>didYouMean</code> typo recovery, and automatic PII redaction.</p><pre class="drawer-out">npx data-workbench-mcp --sandbox ./data\nnpm run api  # http://127.0.0.1:4173/openapi.json</pre>'
+        body: '<p style="color:var(--text-1)"><strong>Direct Answer:</strong> Connect Claude, Gemini, or Cursor to Data Workbench’s 10 sandboxed MCP tools (<code>list_nodes</code>, <code>preview_transform</code>, <code>run_workflow</code> with <code>dryRun</code>) or localhost OpenAPI 3.1 server—with fuzzy node aliases, <code>didYouMean</code> typo recovery, and automatic PII redaction.</p><pre class="drawer-out">npx -p github:waterdolphinkiller/data-workbench data-workbench-mcp --sandbox ./data\nnpm run api  # http://127.0.0.1:4173/openapi.json</pre>'
       }
     };
 
