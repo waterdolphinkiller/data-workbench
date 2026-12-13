@@ -46,29 +46,42 @@ function cloneRowDataset(ds) {
   };
 }
 
+// Validate the time without shifting the source calendar day into another time zone.
+const TIME_SUFFIX = /^[T ](?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d+)?)?(?:Z|[+-](?:[01]\d|2[0-3]):?[0-5]\d)?$/i;
+const MONTH_LENGTHS = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+const MONTH_NAMES = ['january', 'february', 'march', 'april', 'may', 'june',
+  'july', 'august', 'september', 'october', 'november', 'december'];
+
 function normalizeDateString(raw, sourceOrder = 'MDY', targetFormat = 'ISO-8601') {
   if (isNullish(raw)) return { ok: true, value: null };
   const s = String(raw).trim();
   let y, m, d;
 
-  const iso = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})(?:[T ](\d{2}:\d{2}(?::\d{2})?))?/);
-  const slash = s.match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4})$/);
+  const iso = s.match(/^(\d{4})([\/.-])(\d{1,2})\2(\d{1,2})([T ].+)?$/i);
+  const slash = s.match(/^(\d{1,2})([\/.-])(\d{1,2})\2(\d{4})$/);
 
   if (iso) {
-    y = Number(iso[1]); m = Number(iso[2]); d = Number(iso[3]);
+    if (iso[5] && !TIME_SUFFIX.test(iso[5])) return { ok: false, value: raw };
+    y = Number(iso[1]); m = Number(iso[3]); d = Number(iso[4]);
   } else if (slash) {
-    const p1 = Number(slash[1]); const p2 = Number(slash[2]); y = Number(slash[3]);
+    const p1 = Number(slash[1]); const p2 = Number(slash[3]); y = Number(slash[4]);
     if (p1 > 12 && p2 <= 12) { d = p1; m = p2; }
     else if (p2 > 12 && p1 <= 12) { m = p1; d = p2; }
     else if (sourceOrder === 'DMY') { d = p1; m = p2; }
     else { m = p1; d = p2; }
   } else {
-    const parsed = new Date(s);
-    if (Number.isNaN(parsed.getTime())) return { ok: false, value: raw };
-    y = parsed.getUTCFullYear(); m = parsed.getUTCMonth() + 1; d = parsed.getUTCDate();
+    // Date.parse would silently roll invalid dates such as February 31 into March.
+    const named = s.match(/^(?:([a-z]+)\.?(?:\s+|-)(\d{1,2})|(\d{1,2})(?:\s+|-)([a-z]+)\.?)(?:,?\s+|-)(\d{4})$/i);
+    if (!named) return { ok: false, value: raw };
+    const name = (named[1] || named[4]).toLowerCase();
+    m = name === 'sept' ? 9 : MONTH_NAMES.findIndex(full => name === full || name === full.slice(0, 3)) + 1;
+    d = Number(named[2] || named[3]);
+    y = Number(named[5]);
   }
 
-  if (m < 1 || m > 12 || d < 1 || d > 31) return { ok: false, value: raw };
+  const leap = y % 4 === 0 && (y % 100 !== 0 || y % 400 === 0);
+  const maxDay = m === 2 && leap ? 29 : MONTH_LENGTHS[m - 1];
+  if (!maxDay || d < 1 || d > maxDay) return { ok: false, value: raw };
   const mm = String(m).padStart(2, '0');
   const dd = String(d).padStart(2, '0');
   const yyyy = String(y).padStart(4, '0');
