@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 
 import {
   ColumnarTable,
+  deduplicateColumnar,
   DataHandle,
   DictionaryColumn,
   NumericColumn,
@@ -12,9 +13,66 @@ import {
   buildColumnVector
 } from '../packages/engine-core/index.js';
 import { CsvStreamParser, parseCsvToColumnar, serializeColumnarCsv } from '../packages/csv-engine/index.js';
-import { registerNode, unregisterNode } from '../packages/node-registry/index.js';
+import { NODE_DEFINITIONS, registerNode, unregisterNode } from '../packages/node-registry/index.js';
 import { executeWorkflow, ENGINE_VERSION } from '../packages/workflow-core/index.js';
 import { MESSY_CUSTOMERS_CSV, PRODUCT_CATALOG_V1_CSV, PRODUCT_CATALOG_V2_CSV } from '../packages/test-fixtures/index.js';
+
+test('composite_keys_preserve_boundaries', () => {
+  const table = ColumnarTable.fromRows(['id', 'x', 'y'], [
+    { id: 1, x: 'a||b', y: 'c' },
+    { id: 2, x: 'a', y: 'b||c' },
+    { id: 3, x: 'a||b', y: 'c' }
+  ]);
+  const distinct = table.takeRows([0, 1]);
+  for (const keep of ['first', 'last']) {
+    assert.equal(deduplicateColumnar(distinct, ['x', 'y'], keep).removedCount, 0);
+    const result = deduplicateColumnar(table, ['x', 'y'], keep, true, { includeDuplicates: true });
+    assert.equal(result.removedCount, 1);
+    assert.deepEqual(result.kept.toRows().map(r => r.id), keep === 'first' ? [1, 2] : [2, 3]);
+    assert.deepEqual(result.duplicates.toRows().map(r => r.id), keep === 'first' ? [3] : [1]);
+  }
+});
+
+test('invalid_dates_reach_error_port', () => {
+  const days = ['2025-02-29', '2025-04-31', '2024-02-29'];
+  const input = { columns: ['day'], rows: days.map(day => ({ day })) };
+  const expected = { drop: ['2024-02-29'], null: [null, null, '2024-02-29'], keep: days };
+  for (const [invalidPolicy, values] of Object.entries(expected)) {
+    const result = NODE_DEFINITIONS['clean.dateNormalize'].execute([input], { column: 'day', invalidPolicy });
+    const { out, errors } = result.outputsByPort;
+    assert.equal(out.rowCount, values.length);
+    assert.equal(errors.rowCount, 2);
+    assert.deepEqual(out.rows.map(r => r.day), values);
+    assert.deepEqual(errors.rows.map(r => r.day), days.slice(0, 2));
+    assert.equal(result.metrics.find(m => m.name === 'invalidDates').value, 2);
+  }
+});
+
+test('date normalization requires a complete date and a valid time suffix', () => {
+  const invalid = ['1900-02-29', '31/04/2025', '2025-12-123', '2025-12-12 order 42',
+    '2024-02-29T25:00:00Z', '2024-02-29T10:60', '2024-02-29T10:10:10+25:30'];
+  const valid = ['2000-02-29', '29/02/2024', '2024/4/30', '2024-02-29T09:00:00Z',
+    '2024-02-29 02:45', '2024-02-29T23:55:01.123-08:00'];
+  const input = { columns: ['day'], rows: [...invalid, ...valid].map(day => ({ day })) };
+  const { outputsByPort } = NODE_DEFINITIONS['clean.dateNormalize'].execute([input], {
+    column: 'day', invalidPolicy: 'drop'
+  });
+  assert.deepEqual(outputsByPort.errors.rows.map(r => r.day), invalid);
+  assert.deepEqual(outputsByPort.out.rows.map(r => r.day),
+    ['2000-02-29', '2024-02-29', '2024-04-30', '2024-02-29', '2024-02-29', '2024-02-29']);
+});
+
+test('date normalization retains complete English dates without calendar rollover', () => {
+  const invalid = ['February 31, 2025', '29 Feb 2025', 'March 5, 2025 order 42', 'Febrary 1, 2024'];
+  const valid = ['March 5, 2025', '5 Mar 2025', '29-Feb-2024', 'Sept. 30, 2024'];
+  const input = { columns: ['day'], rows: [...invalid, ...valid].map(day => ({ day })) };
+  const { outputsByPort } = NODE_DEFINITIONS['clean.dateNormalize'].execute([input], {
+    column: 'day', invalidPolicy: 'drop'
+  });
+  assert.deepEqual(outputsByPort.errors.rows.map(r => r.day), invalid);
+  assert.deepEqual(outputsByPort.out.rows.map(r => r.day),
+    ['2025-03-05', '2025-03-05', '2024-02-29', '2024-09-30']);
+});
 
 test('v2.1 ColumnarTable: TypedArray, Dictionary Encoding & Zero-Copy Copy-on-Write', () => {
   const handle = parseCsvToColumnar(MESSY_CUSTOMERS_CSV);

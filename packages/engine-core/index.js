@@ -442,18 +442,19 @@ export function deduplicateColumnar(table, keys, keep = 'first', caseSensitive =
   if (keyVecs.length === 0) return { kept: table, duplicates: includeDuplicates ? table.takeRows([]) : null, removedCount: 0 };
 
   const singleNumeric = keyVecs.length === 1 && (keyVecs[0].kind === 'int' || keyVecs[0].kind === 'float');
+  const parts = keyVecs.length > 1 ? new Array(keyVecs.length) : null;
   const getKey = (i) => {
     const p = sel ? sel[i] : i;
     if (singleNumeric) {
       return keyVecs[0].nullBitmap[p] === 0 ? '__NULL__' : keyVecs[0].values[p];
     }
-    let k = '';
     for (let j = 0; j < keyVecs.length; j++) {
       const v = keyVecs[j].get(p);
       const s = v === null || v === undefined ? '' : (caseSensitive ? String(v) : String(v).toLowerCase());
-      k = j === 0 ? s : `${k}||${s}`;
+      if (!parts) return s;
+      parts[j] = s;
     }
-    return k;
+    return JSON.stringify(parts);
   };
 
   const keptIdx = [];
