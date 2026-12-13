@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 
 import {
   ColumnarTable,
+  deduplicateColumnar,
   DataHandle,
   DictionaryColumn,
   NumericColumn,
@@ -15,6 +16,22 @@ import { CsvStreamParser, parseCsvToColumnar, serializeColumnarCsv } from '../pa
 import { registerNode, unregisterNode } from '../packages/node-registry/index.js';
 import { executeWorkflow, ENGINE_VERSION } from '../packages/workflow-core/index.js';
 import { MESSY_CUSTOMERS_CSV, PRODUCT_CATALOG_V1_CSV, PRODUCT_CATALOG_V2_CSV } from '../packages/test-fixtures/index.js';
+
+test('composite_keys_preserve_boundaries', () => {
+  const table = ColumnarTable.fromRows(['id', 'x', 'y'], [
+    { id: 1, x: 'a||b', y: 'c' },
+    { id: 2, x: 'a', y: 'b||c' },
+    { id: 3, x: 'a||b', y: 'c' }
+  ]);
+  const distinct = table.takeRows([0, 1]);
+  for (const keep of ['first', 'last']) {
+    assert.equal(deduplicateColumnar(distinct, ['x', 'y'], keep).removedCount, 0);
+    const result = deduplicateColumnar(table, ['x', 'y'], keep, true, { includeDuplicates: true });
+    assert.equal(result.removedCount, 1);
+    assert.deepEqual(result.kept.toRows().map(r => r.id), keep === 'first' ? [1, 2] : [2, 3]);
+    assert.deepEqual(result.duplicates.toRows().map(r => r.id), keep === 'first' ? [3] : [1]);
+  }
+});
 
 test('v2.1 ColumnarTable: TypedArray, Dictionary Encoding & Zero-Copy Copy-on-Write', () => {
   const handle = parseCsvToColumnar(MESSY_CUSTOMERS_CSV);
