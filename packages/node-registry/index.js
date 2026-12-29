@@ -730,15 +730,22 @@ export const NODE_DEFINITIONS = {
       const mode = params.mode || 'union';
       if ((mode === 'join' || mode === 'left' || mode === 'inner' || mode === 'outer') && params.joinKey) {
         const key = params.joinKey;
-        const rMap = new Map(right.rows.map(r => [String(r[key] ?? ''), r]));
+        const rMap = new Map();
+        for (const rRow of right.rows) {
+          const k = String(rRow[key] ?? '');
+          // As in the SQL engine, missing keys cannot match each other.
+          if (k === '') continue;
+          if (!rMap.has(k)) rMap.set(k, []);
+          rMap.get(k).push(rRow);
+        }
         const matchedRightKeys = new Set();
         const joined = [];
         for (const lRow of left.rows) {
           const k = String(lRow[key] ?? '');
-          const rMatch = rMap.get(k);
-          if (rMatch) {
+          const matches = rMap.get(k);
+          if (matches) {
             matchedRightKeys.add(k);
-            joined.push({ ...lRow, ...rMatch });
+            for (const rMatch of matches) joined.push({ ...lRow, ...rMatch });
           } else if (mode !== 'inner') {
             const padded = { ...lRow };
             for (const c of allCols) if (!(c in padded)) padded[c] = null;

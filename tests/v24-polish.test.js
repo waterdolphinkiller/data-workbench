@@ -36,11 +36,11 @@ test('v2.4 Multi-Sheet Excel (.xlsx): listXlsxSheets & named sheet selection + C
   fs.rmSync(tmpDir, { recursive: true, force: true });
 });
 
-test('v2.4 Multi-Table Joins: inner, left, and outer joins via named left/right ports', async () => {
+test('v2.4 Multi-Table Joins: inner, left, and outer joins via named left/right ports', async (t) => {
   const leftCsv = 'id,name\n1,Alice\n2,Bob\n3,Carol';
   const rightCsv = 'id,tier\n2,Pro\n3,Enterprise\n4,Starter';
 
-  const runJoin = async (mode) => {
+  const runJoin = async (mode, l = leftCsv, r = rightCsv) => {
     const wf = {
       schemaVersion: '1.0',
       workflow: {
@@ -56,7 +56,7 @@ test('v2.4 Multi-Table Joins: inner, left, and outer joins via named left/right 
         ]
       }
     };
-    return executeWorkflow(wf, { inputsByNodeId: { l: leftCsv, r: rightCsv } });
+    return executeWorkflow(wf, { inputsByNodeId: { l, r } });
   };
 
   const innerRes = await runJoin('inner');
@@ -68,4 +68,24 @@ test('v2.4 Multi-Table Joins: inner, left, and outer joins via named left/right 
 
   const outerRes = await runJoin('outer');
   assert.equal(outerRes.finalOutput.rows.length, 4);
+
+  await t.test('each matching pair is emitted in input order', async () => {
+    const customers = 'id,name\nc1,Ann\nc1,Ren\nc2,Bob';
+    const orders = 'id,order\nc1,O1\nc3,O3\nc1,O2\nc3,O4';
+    const matched = [['Ann', 'O1'], ['Ann', 'O2'], ['Ren', 'O1'], ['Ren', 'O2']];
+    for (const mode of ['inner', 'left', 'join', 'outer']) {
+      const result = await runJoin(mode, customers, orders);
+      const expected = [...matched];
+      if (mode !== 'inner') expected.push(['Bob', null]);
+      if (mode === 'outer') expected.push([null, 'O3'], [null, 'O4']);
+      assert.deepEqual(result.finalOutput.rows.map(r => [r.name, r.order]), expected, mode);
+    }
+  });
+
+  await t.test('missing keys stay unmatched while zero is a valid key', async () => {
+    const result = await runJoin('outer', 'id,name\n,Ann\n0,Bob', 'id,order\n,O1\n0,O2\n,O3');
+    assert.deepEqual(result.finalOutput.rows.map(r => [r.name, r.order]), [
+      ['Ann', null], ['Bob', 'O2'], [null, 'O1'], [null, 'O3']
+    ]);
+  });
 });
